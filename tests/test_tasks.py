@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 from unittest import mock
 
@@ -49,11 +48,8 @@ class TestGetTaskManager:
         mock_executor = mock.MagicMock()
         mock_settings = _make_mock_settings()
 
-        mock_apcore = mock.MagicMock()
-        mock_apcore.AsyncTaskManager = mock_atm_cls
-
         with (
-            mock.patch.dict(sys.modules, {"apcore": mock_apcore}),
+            mock.patch("apcore_kit.runtime.AsyncTaskManager", mock_atm_cls),
             mock.patch("fastapi_apcore.engine.registry.get_executor", return_value=mock_executor),
             mock.patch("fastapi_apcore.engine.config.get_apcore_settings", return_value=mock_settings),
         ):

@@ -17,7 +17,7 @@ import warnings
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from apcore_toolkit.openapi import extract_input_schema, extract_output_schema
+from apcore_kit.toolkit.openapi import extract_input_schema, extract_output_schema
 
 from fastapi_apcore.scanners.base import BaseScanner, ScannedModule
 
@@ -31,7 +31,7 @@ def apply_effective_proxy_inputs(modules: list[ScannedModule], spec: dict[str, A
     """Attach toolkit 0.15.0 effective-parameter metadata for HTTP proxying.
 
     Scans the same OpenAPI document through
-    :meth:`apcore_toolkit.OpenAPIScanner.scan_with_effective_parameters` and
+    :meth:`apcore_kit.toolkit.OpenAPIScanner.scan_with_effective_parameters` and
     copies each matching operation's ``input_schema`` and
     ``metadata["openapi"]`` (including ``proxy_inputs``) onto the adapter's
     scanned module. Matching uses the module's HTTP method and URL path, so
@@ -39,10 +39,10 @@ def apply_effective_proxy_inputs(modules: list[ScannedModule], spec: dict[str, A
 
     Only the proxy path uses this: it makes path-item inherited parameters
     visible to the CLI and lets
-    :func:`apcore_toolkit.validate_effective_proxy_modules` detect operations
+    :func:`apcore_kit.toolkit.validate_effective_proxy_modules` detect operations
     that cannot be forwarded losslessly.
     """
-    from apcore_toolkit import OpenAPIScanner
+    from apcore_kit.toolkit import OpenAPIScanner
 
     effective: dict[tuple[str, str], Any] = {}
     for candidate in OpenAPIScanner().scan_with_effective_parameters(spec):
@@ -98,7 +98,7 @@ class OpenAPIScanner(BaseScanner):
                     Use ``display.alias`` in your binding.yaml instead.
                     ``simplify_ids=True`` now also writes the simplified name
                     to ``metadata["suggested_alias"]`` for use by
-                    :class:`~apcore_toolkit.display.DisplayResolver`.
+                    :class:`~apcore_kit.toolkit.display.DisplayResolver`.
         """
         if simplify_ids:
             warnings.warn(

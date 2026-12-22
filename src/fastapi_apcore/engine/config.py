@@ -127,7 +127,12 @@ def _validate_embedded_server_dict(config: dict) -> None:
 
 @dataclass(frozen=True)
 class ApcoreSettings:
-    """Immutable apcore configuration populated from environment variables."""
+    """Immutable apcore configuration populated from environment variables.
+
+    ``middlewares`` and ``tracing`` remain parseable for configuration
+    compatibility, but APCore 0.35 retired Middleware and the built-in tracing
+    middleware/exporters; the adapter logs a warning and ignores them.
+    """
 
     module_dir: str = "apcore_modules/"
     auto_discover: bool = True

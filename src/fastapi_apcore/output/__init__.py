@@ -30,7 +30,7 @@ def get_writer(output_format: str | None = None, **kwargs: Any) -> Any:
 
         return YAMLWriter()
     if output_format == "http-proxy":
-        from apcore_toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
+        from apcore_kit.toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
 
         return HTTPProxyRegistryWriter(**kwargs)
     raise ValueError(

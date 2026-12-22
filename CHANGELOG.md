@@ -2,6 +2,82 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-12-21
+
+### Changed
+
+- **Migrate to APCore 0.35 / APCore Kit 0.3 (unified SDK).** Dependencies now
+  target `apcore-kit[toolkit]>=0.3.0` (with `apcore-kit[mcp]>=0.3.0` and
+  `apcore-kit[cli]>=0.3.0` extras) instead of the retired split distributions
+  `apcore`, `apcore-toolkit`, `apcore-mcp`, and `apcore-cli`. Imports move to
+  `apcore_kit.core` (including submodules such as
+  `apcore_kit.core.registry.types`), `apcore_kit.config` (`ACL`,
+  `ACLAuthorizer`, `Config`), `apcore_kit.runtime` (`AsyncTaskManager`,
+  `EventEmitter`, `EventSubscriber`, `ApCoreEvent`, `TaskStatus`),
+  `apcore_kit.ops` (`MetricsCollector`, `MetricsObserver`, `ContextLogger`,
+  `LoggingObserver`, exporters), `apcore_kit.core.perception`
+  (`ErrorHistory`, `ErrorHistoryObserver`, `UsageCollector`, `UsageObserver`),
+  `apcore_kit.toolkit`, `apcore_kit.mcp`, and `apcore_kit.cli`. The `@module`
+  decorator is `apcore_kit.core.decorator.module`.
+- **Dependency floors raised to latest third-party releases:** `fastapi>=0.168.3`,
+  `pydantic>=2.14.4`, `starlette>=1.11.2`, `click>=8.5.1`, `typer>=0.29.5`
+  (newly declared for the Typer-based `fastapi-apcore` CLI), and dev tools
+  `apdev[dev]>=0.2.11`, `pytest>=9.2.0`, `pytest-asyncio>=1.5.0`,
+  `httpx>=0.29.0`, `ruff>=0.17.8`, `mypy>=2.5.0`, `coverage>=7.18.0`. CI adds a
+  `minimum-versions` job pinning `apcore==0.35.0` and `apcore-kit==0.3.0`.
+- **Explicit governance wiring replaces `ExtensionManager`.** `get_executor()`
+  builds a governed Core `Executor` with `authorizer=ACLAuthorizer(ACL.load(...))`
+  (when `APCORE_ACL_PATH` is set), `audit_disabled=True`, and
+  `local_zero_config=True` for the ungoverned local default. The registry
+  validator is attached with `Registry.set_validator()`. `setup_extensions()`
+  now returns an `ExtensionSetup` dataclass (discoverer, validator, ACL,
+  authorizer) with a `.get()` compatibility accessor.
+- **Observability migrated from Middleware to Step 11 `OutcomeObserver`s.**
+  `setup_observability()` returns `outcome_observers` (`MetricsObserver`,
+  `LoggingObserver`, `ErrorHistoryObserver`, `UsageObserver`) and is now wired
+  into the singleton executor; `get_metrics_collector()` shares the same
+  collector. Tracing middleware/exporters are retired with no replacement —
+  configure standard OpenTelemetry in the host application.
+- **Discovery, scanning, CLI, and MCP adapters moved to Kit APIs.** Binding
+  discovery and `extensions_dir` use `apcore_kit.toolkit` (`BindingLoader`,
+  `DefaultDiscoverer`, `RegistryWriter`, `DisplayResolver`, `ConventionScanner`);
+  `ACL`/`Config` re-exports come from `apcore_kit.config`. `create_mcp_server()`
+  maps `acl`/`governance` kwargs to `ACLAuthorizer`/`RegistryGovernance` executor wiring.
+  `create_cli()` and the `serve` command use `apcore_kit.cli` and
+  `apcore_kit.mcp`. The CLI `--approval auto-approve` / `always-deny` modes use
+  `InMemoryApprovalHandler(default_decision=...)`.
+- `FastAPIApcore.extensions` exposes the explicit extension setup;
+  `FastAPIApcore.extension_manager` remains as a deprecated alias. README,
+  examples, and tests were updated for the new SDK.
+
+### Removed
+
+- Removed re-exports of deleted SDK symbols: `Middleware`,
+  `AutoApproveHandler`, and `AlwaysDenyHandler` (use `InMemoryApprovalHandler`).
+  `ACL` and `Config` remain exported, now from `apcore_kit.config`;
+  `ACLAuthorizer` and `InMemoryApprovalHandler` are newly exported.
+- Removed `Registry.watch()` hot-reload wiring (`APCORE_HOT_RELOAD` now logs
+  that OS file-watch auto-reload was retired) and the `apcore.observability` /
+  `apcore.middleware` tracing-exporter helpers. `APCORE_MIDDLEWARES` and
+  `APCORE_TRACING` are still parsed for configuration compatibility but
+  ignored with a warning.
+
+### Notes
+
+- All 206 tests pass against `apcore==0.35.0` / `apcore-kit==0.3.1` (and the
+  declared floors) with `ruff check src/ tests/ examples/` clean.
+- Retired `middleware`, `mcp.middleware`, `pipeline`, and `mcp.pipeline` keys
+  declared in APCore config files fail startup with `CONFIG_INVALID`; this
+  adapter no longer registers middleware of any kind.
+
+### Fixed
+
+- **Network MCP serving** (`serve`, `FastAPIApcore.serve()`, `create_mcp_server()`, and the embedded server) now compiles a remote-governance-ready `BoundEntry` for HTTP/SSE transports and returns a clear error when JWT authentication or `APCORE_ACL_PATH` is missing.
+- Legacy `apcore_toolkit.*` output-formatter paths (for example `apcore_toolkit.to_markdown`) resolve again through `apcore_kit.toolkit.resolve_formatter_target`.
+
+
+---
+
 ## [0.6.0] - 2026-11-23
 
 Dependency uplift to the aligned apcore 0.33.0 / apcore-toolkit 0.15.0 /

@@ -36,44 +36,71 @@ class TestPublicAPI:
     def test_apcore_re_exports(self) -> None:
         from fastapi_apcore import (
             ACL,
+            ACLAuthorizer,
+            ApprovalHandler,
+            CancelToken,
             Config,
             Context,
-            Executor,
-            Identity,
-            Middleware,
-            Registry,
-            ModuleAnnotations,
-            FunctionModule,
-            ModuleExample,
-            CancelToken,
-            PreflightResult,
+            EventEmitter,
             ExecutionCancelledError,
-            ModuleError,
-            ModuleNotFoundError,
+            Executor,
+            FunctionModule,
+            Identity,
+            InMemoryApprovalHandler,
+            ModuleAnnotations,
             ModuleDisabledError,
+            ModuleError,
+            ModuleExample,
+            ModuleNotFoundError,
+            PreflightResult,
+            Registry,
         )
 
         # All should be importable
         assert all(
             [
                 ACL,
+                ACLAuthorizer,
+                ApprovalHandler,
+                CancelToken,
                 Config,
                 Context,
-                Executor,
-                Identity,
-                Middleware,
-                Registry,
-                ModuleAnnotations,
-                FunctionModule,
-                ModuleExample,
-                CancelToken,
-                PreflightResult,
+                EventEmitter,
                 ExecutionCancelledError,
-                ModuleError,
-                ModuleNotFoundError,
+                Executor,
+                FunctionModule,
+                Identity,
+                InMemoryApprovalHandler,
+                ModuleAnnotations,
                 ModuleDisabledError,
+                ModuleError,
+                ModuleExample,
+                ModuleNotFoundError,
+                PreflightResult,
+                Registry,
             ]
         )
+
+    def test_re_exports_use_kit_identities(self) -> None:
+        import fastapi_apcore
+        from apcore_kit import config as kit_config
+        from apcore_kit import core as kit_core
+        from apcore_kit import runtime as kit_runtime
+
+        assert fastapi_apcore.ACL is kit_config.ACL
+        assert fastapi_apcore.Config is kit_config.Config
+        assert fastapi_apcore.Executor is kit_core.Executor
+        assert fastapi_apcore.Registry is kit_core.Registry
+        assert fastapi_apcore.EventEmitter is kit_runtime.EventEmitter
+        from apcore_kit.core.decorator import module as kit_module
+
+        assert fastapi_apcore.module is kit_module
+
+    def test_removed_symbols_are_not_re_exported(self) -> None:
+        import fastapi_apcore
+
+        for name in ("Middleware", "AutoApproveHandler", "AlwaysDenyHandler"):
+            assert not hasattr(fastapi_apcore, name)
 
     def test_module_decorator_exported(self) -> None:
         from fastapi_apcore import module

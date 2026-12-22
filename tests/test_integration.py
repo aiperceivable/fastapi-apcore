@@ -126,7 +126,7 @@ class TestContextFactory:
         request = SimpleNamespace(state=state, headers={})
 
         factory = FastAPIContextFactory()
-        with patch("apcore.Context") as mock_ctx, patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context") as mock_ctx, patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "identity"
             mock_ctx.create.return_value = "context"
             result = factory.create_context(request)

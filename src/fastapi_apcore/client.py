@@ -33,6 +33,7 @@ import logging
 import sys
 import threading
 import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -91,15 +92,15 @@ class FastAPIApcore:
             exclude: Regex pattern — skip matching module IDs.
         """
         from fastapi_apcore.engine.config import get_apcore_settings
-        from fastapi_apcore.engine.registry import get_extension_manager, get_registry
+        from fastapi_apcore.engine.registry import get_extensions, get_registry
 
         settings = get_apcore_settings()
         registry = get_registry()
 
         # 1. Auto-discover modules from YAML bindings / module_packages
         if settings.auto_discover:
-            ext_mgr = get_extension_manager()
-            discoverer = ext_mgr.get("discoverer")
+            extensions = get_extensions()
+            discoverer = extensions.get("discoverer")
             if discoverer is not None:
                 discovered = discoverer.discover([settings.module_dir])
                 for entry in discovered:
@@ -131,13 +132,13 @@ class FastAPIApcore:
                 writer.write(scanned, registry)
                 logger.info("Scanned and registered %d FastAPI routes", len(scanned))
 
-        # 3. Hot-reload
+        # 3. Hot-reload (OS file-watch auto-reload was retired in APCore 0.35)
         if settings.hot_reload:
-            try:
-                registry.watch()
-                logger.info("Hot-reload enabled")
-            except Exception:
-                logger.warning("Hot-reload not available", exc_info=True)
+            logger.warning(
+                "APCORE_HOT_RELOAD is not supported by APCore 0.35: OS file-watch auto-reload "
+                "was retired. Use apcore_kit.runtime.ManagedReloader with an explicit candidate "
+                "loader for tested reloads."
+            )
 
         # 4. Start embedded server if configured
         if settings.embedded_server:
@@ -164,11 +165,16 @@ class FastAPIApcore:
         return get_executor()
 
     @property
-    def extension_manager(self) -> Any:
-        """The ExtensionManager singleton."""
-        from fastapi_apcore.engine.registry import get_extension_manager
+    def extensions(self) -> Any:
+        """The explicit extension assembly (discoverer, validator, ACL, authorizer)."""
+        from fastapi_apcore.engine.registry import get_extensions
 
-        return get_extension_manager()
+        return get_extensions()
+
+    @property
+    def extension_manager(self) -> Any:
+        """Deprecated alias for :attr:`extensions` (ExtensionManager was removed in APCore 0.35)."""
+        return self.extensions
 
     @property
     def context_factory(self) -> Any:
@@ -308,7 +314,7 @@ class FastAPIApcore:
         **kwargs: Any,
     ) -> Callable:
         """Decorator to register a function as an apcore module."""
-        from apcore import module as apcore_module
+        from apcore_kit.core.decorator import module as apcore_module
 
         def decorator(func: Callable) -> Callable:
             inner = apcore_module(
@@ -398,16 +404,36 @@ class FastAPIApcore:
     ) -> None:
         """Start an MCP server with registered modules."""
         try:
-            from apcore_mcp import serve
+            from apcore_kit.mcp import serve
         except ImportError:
             raise ImportError(
-                "apcore-mcp is required for serve(). " "Install with: pip install fastapi-apcore[mcp]"
+                "apcore-kit[mcp] is required for serve(). " "Install with: pip install fastapi-apcore[mcp]"
             ) from None
 
         s = self.settings
+        resolved_transport = transport or s.serve_transport
+        authenticator = kwargs.get("authenticator")
+        if authenticator is None and s.jwt_secret is not None:
+            from fastapi_apcore.engine.registry import build_jwt_authenticator
+
+            authenticator = build_jwt_authenticator(s)
+            if authenticator is not None:
+                kwargs["authenticator"] = authenticator
+        if resolved_transport in ("streamable-http", "sse"):
+            from fastapi_apcore.engine.registry import compile_network_entry
+
+            approval_handler = kwargs.get("approval_handler")
+            entry = compile_network_entry(
+                self.registry,
+                authenticator=authenticator,
+                approval_handler=approval_handler,
+            )
+            backend: Any = entry
+        else:
+            backend = self.executor
         serve(
-            self.executor,
-            transport=transport or s.serve_transport,
+            backend,
+            transport=resolved_transport,
             host=host or s.serve_host,
             port=port if port is not None else s.serve_port,
             name=name or s.server_name,
@@ -428,8 +454,7 @@ class FastAPIApcore:
             registry: The apcore Registry to register discovered modules into.
         """
         try:
-            from apcore_toolkit.convention_scanner import ConventionScanner
-            from apcore_toolkit import RegistryWriter
+            from apcore_kit.toolkit import ConventionScanner, RegistryWriter
 
             conv_modules = ConventionScanner().scan(commands_dir)
             if conv_modules:
@@ -440,7 +465,7 @@ class FastAPIApcore:
                     commands_dir,
                 )
         except ImportError:
-            logger.warning("apcore-toolkit not installed — convention module scanning unavailable")
+            logger.warning("apcore-kit toolkit not installed — convention module scanning unavailable")
         except Exception as e:
             logger.warning("Convention module scanning failed: %s", e)
 
@@ -491,23 +516,26 @@ class FastAPIApcore:
                 the ``display`` overlay (alias, description, guidance) to
                 scanned modules before they are registered (§5.13).
             commands_dir: Path to a directory of plain Python function files.
-                When set, ``ConventionScanner`` from ``apcore-toolkit`` scans
+                When set, ``ConventionScanner`` from ``apcore-kit`` scans
                 for public functions and registers them as additional modules
                 alongside the scanned API routes (§5.14). Must be a trusted,
                 developer-controlled path — files are imported and executed.
-            **serve_kwargs: Passed directly to ``apcore_mcp.serve()``.
+            **serve_kwargs: Passed directly to ``apcore_kit.mcp.serve()``.
                 Common options: ``transport``, ``host``, ``port``, ``name``,
                 ``authenticator``, ``require_auth``, ``approval_handler``,
                 ``explorer``, ``allow_execute``, ``output_formatter``.
         """
         try:
-            from apcore_mcp import serve as mcp_serve
+            from apcore_kit.mcp import serve as mcp_serve
         except ImportError:
             raise ImportError(
-                "apcore-mcp is required for create_mcp_server(). " "Install with: pip install fastapi-apcore[mcp]"
+                "apcore-kit[mcp] is required for create_mcp_server(). "
+                "Install with: pip install fastapi-apcore[mcp]"
             ) from None
 
-        from apcore import Executor, Registry
+        from apcore_kit.core import Executor, Registry
+
+        from fastapi_apcore.engine.registry import build_jwt_authenticator
 
         if simplify_ids:
             warnings.warn(
@@ -517,11 +545,13 @@ class FastAPIApcore:
                 stacklevel=2,
             )
 
-        registry = Registry(extensions_dir=extensions_dir) if extensions_dir else Registry()
+        registry = Registry()
 
-        # Discover modules from extensions_dir
+        # Discover modules from extensions_dir (explicit toolkit discovery)
         if extensions_dir:
-            count = registry.discover()
+            from apcore_kit.toolkit import DefaultDiscoverer
+
+            count = DefaultDiscoverer([extensions_dir]).register_into(registry)
             logger.info("Discovered %d module(s) from %s", count, extensions_dir)
 
         # Scan FastAPI routes
@@ -535,7 +565,7 @@ class FastAPIApcore:
             scanned = scanner.scan(app, include=include, exclude=exclude)
             if scanned:
                 if binding_path is not None:
-                    from apcore_toolkit.display import DisplayResolver
+                    from apcore_kit.toolkit.display import DisplayResolver
 
                     scanned = DisplayResolver().resolve(scanned, binding_path=binding_path)
                 writer = get_writer(None)  # FastAPIRegistryWriter
@@ -568,11 +598,67 @@ class FastAPIApcore:
             serve_kwargs.setdefault(key, default)
 
         approval_handler = serve_kwargs.pop("approval_handler", None)
-        executor = (
-            Executor(registry, approval_handler=approval_handler)
-            if approval_handler is not None
-            else Executor(registry)
-        )
+        governance = serve_kwargs.pop("governance", None)
+        acl = serve_kwargs.pop("acl", None)
+
+        executor_kwargs: dict[str, Any] = {}
+        if approval_handler is not None:
+            executor_kwargs["approval_handler"] = approval_handler
+
+        authorizer = None
+        audit_sink = None
+        if governance is not None:
+            authorizer = getattr(governance, "authorizer", None)
+            audit_sink = getattr(governance, "audit_sink", None)
+        elif acl is not None:
+            from apcore_kit.config import ACL, ACLAuthorizer
+
+            if isinstance(acl, (str, Path)):
+                acl = ACL.load(str(acl))
+            authorizer = ACLAuthorizer(acl)
+
+        transport = serve_kwargs.get("transport", "stdio")
+        if transport in ("streamable-http", "sse"):
+            authenticator = serve_kwargs.get("authenticator")
+            if authenticator is None:
+                authenticator = build_jwt_authenticator(s)
+                if authenticator is not None:
+                    serve_kwargs["authenticator"] = authenticator
+            if authorizer is None and s.acl_path is not None:
+                from fastapi_apcore.engine.registry import get_extensions
+
+                extensions = get_extensions()
+                authorizer = getattr(extensions, "authorizer", None)
+            from fastapi_apcore.engine.registry import compile_network_entry_for
+
+            bound_entry = compile_network_entry_for(
+                registry,
+                authorizer=authorizer,
+                audit_sink=audit_sink,
+                authenticator=authenticator,
+                approval_handler=approval_handler,
+            )
+            logger.info(
+                "Starting MCP server on %s:%s",
+                serve_kwargs.get("host"),
+                serve_kwargs.get("port"),
+            )
+            mcp_serve(bound_entry, **serve_kwargs)
+            return
+
+        if authorizer is not None:
+            executor_kwargs["authorizer"] = authorizer
+            if audit_sink is not None:
+                executor_kwargs["audit_sink"] = audit_sink
+                executor_kwargs["audit_disabled"] = False
+            else:
+                executor_kwargs["audit_disabled"] = True
+            executor_kwargs["local_zero_config"] = False
+        else:
+            executor_kwargs["local_zero_config"] = True
+            executor_kwargs["audit_disabled"] = True
+
+        executor = Executor(registry, **executor_kwargs)
 
         logger.info(
             "Starting MCP server on %s:%s",
@@ -605,7 +691,7 @@ class FastAPIApcore:
         verbose_help: bool = False,
         validate_proxy: bool = True,
     ) -> Any:
-        """Create an apcore-cli Click group with all API routes as commands.
+        """Create an apcore_kit.cli Click group with all API routes as commands.
 
         Scans FastAPI routes, registers them as HTTP proxy modules, and
         returns a Click group ready to be invoked. Each CLI command
@@ -627,7 +713,7 @@ class FastAPIApcore:
                 the ``display`` overlay (alias, description, guidance) to
                 scanned modules before CLI commands are built (§5.13).
             commands_dir: Path to a directory of plain Python function files.
-                When set, ``ConventionScanner`` from ``apcore-toolkit`` scans
+                When set, ``ConventionScanner`` from ``apcore-kit`` scans
                 for public functions and registers them as additional modules
                 alongside the scanned API routes (§5.14). Must be a trusted,
                 developer-controlled path — files are imported and executed.
@@ -645,7 +731,7 @@ class FastAPIApcore:
                 ``--help`` output. Defaults to ``False`` (hidden). Users can
                 also toggle this at runtime with the ``--verbose`` flag.
             validate_proxy: When ``True`` (default) and ``scan_source="openapi"``,
-                resolve inherited OpenAPI parameters through apcore-toolkit's
+                resolve inherited OpenAPI parameters through apcore-kit's
                 effective-parameter scanner and refuse to register operations
                 that cannot be forwarded losslessly (for example a query
                 parameter on a JSON-body method). Set ``False`` to keep the
@@ -671,25 +757,25 @@ class FastAPIApcore:
         """
         try:
             import click
-            from apcore_cli.cli import GroupedModuleGroup, set_docs_url, set_verbose_help
-            from apcore_cli.discovery import register_discovery_commands
-            from apcore_cli.shell import configure_man_help, register_completion_command
+            from apcore_kit.cli.cli import GroupedModuleGroup, set_docs_url, set_verbose_help
+            from apcore_kit.cli.discovery import register_discovery_commands
+            from apcore_kit.cli.shell import configure_man_help, register_completion_command
         except ImportError:
             raise ImportError(
-                "apcore-cli is required for create_cli(). " "Install with: pip install fastapi-apcore[cli]"
+                "apcore-kit[cli] is required for create_cli(). " "Install with: pip install fastapi-apcore[cli]"
             ) from None
 
-        from apcore import Executor, Registry
-        from apcore_toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
+        from apcore_kit.core import Executor, Registry
+        from apcore_kit.toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
         from fastapi_apcore.scanners import get_scanner
 
-        # Apply apcore-cli 0.4.0 module-level settings before commands are built.
+        # Apply apcore-kit CLI module-level settings before commands are built.
         # Pre-parse sys.argv so --verbose also takes effect when passed alongside
         # --help (Click processes --help before the group callback fires).
-        # Note: set_verbose_help / set_docs_url mutate apcore-cli module-level
+        # Note: set_verbose_help / set_docs_url mutate apcore_kit.cli module-level
         # globals — each create_cli() call resets them to the supplied values.
-        # This is intentional: the last CLI created wins, matching apcore-cli's
-        # own create_cli() behaviour.
+        # This is intentional: the last CLI created wins, matching
+        # apcore_kit.cli.create_cli() behaviour.
         effective_verbose = verbose_help or "--verbose" in sys.argv[1:]
         set_verbose_help(effective_verbose)
         set_docs_url(docs_url)  # Always set (None clears stale value from a prior call)
@@ -709,7 +795,7 @@ class FastAPIApcore:
 
         # 1b. Apply display overlay from binding.yaml (§5.13)
         if binding_path is not None:
-            from apcore_toolkit.display import DisplayResolver
+            from apcore_kit.toolkit.display import DisplayResolver
 
             modules = DisplayResolver().resolve(modules, binding_path=binding_path)
 
@@ -717,7 +803,7 @@ class FastAPIApcore:
         # proxy cannot forward losslessly. The writer switches to effective
         # forwarding only when ``proxy_inputs`` metadata is present.
         if validate_proxy and scan_source == "openapi" and modules:
-            from apcore_toolkit import validate_effective_proxy_modules
+            from apcore_kit.toolkit import validate_effective_proxy_modules
 
             from fastapi_apcore.scanners.openapi import apply_effective_proxy_inputs
 
@@ -754,7 +840,7 @@ class FastAPIApcore:
         if commands_dir is not None:
             self._apply_convention_modules(commands_dir, registry)
 
-        executor = Executor(registry)
+        executor = Executor(registry, local_zero_config=True, audit_disabled=True)
 
         # 3. Build Click group
         ctx_settings: dict[str, Any] = {}
@@ -845,10 +931,11 @@ class FastAPIApcore:
     ) -> list[dict[str, Any]]:
         """Export modules as OpenAI-compatible tool definitions."""
         try:
-            from apcore_mcp import to_openai_tools
+            from apcore_kit.mcp import to_openai_tools
         except ImportError:
             raise ImportError(
-                "apcore-mcp is required for to_openai_tools(). " "Install with: pip install fastapi-apcore[mcp]"
+                "apcore-kit[mcp] is required for to_openai_tools(). "
+                "Install with: pip install fastapi-apcore[mcp]"
             ) from None
 
         return to_openai_tools(

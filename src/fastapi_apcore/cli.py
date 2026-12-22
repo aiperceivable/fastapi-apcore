@@ -71,7 +71,7 @@ def create_cli() -> Any:
         # AI Enhancement
         if ai_enhance or settings.ai_enhance:
             try:
-                from apcore_toolkit import AIEnhancer
+                from apcore_kit.toolkit import AIEnhancer
 
                 if AIEnhancer.is_enabled():
                     enhancer = AIEnhancer()
@@ -195,7 +195,7 @@ def create_cli() -> Any:
         authenticator = None
         if jwt_secret is not None:
             try:
-                from apcore_mcp import JWTAuthenticator
+                from apcore_kit.mcp import JWTAuthenticator
 
                 authenticator = JWTAuthenticator(
                     jwt_secret,
@@ -204,7 +204,7 @@ def create_cli() -> Any:
                     issuer=jwt_issuer,
                 )
             except ImportError:
-                typer.echo("Error: apcore-mcp >= 0.10.0 required for JWT.", err=True)
+                typer.echo("Error: apcore-kit[mcp] is required for JWT.", err=True)
                 raise typer.Exit(code=1)
 
         # Build approval handler
@@ -220,8 +220,27 @@ def create_cli() -> Any:
             raise typer.Exit(code=1)
 
         # Detect executor vs registry
-        use_executor = bool(settings.middlewares or settings.acl_path or settings.executor_config)
+        use_executor = bool(
+            settings.middlewares
+            or settings.acl_path
+            or settings.executor_config
+            or settings.metrics
+            or settings.observability_logging
+        )
         registry_or_executor = get_executor() if use_executor else registry
+
+        if transport in ("streamable-http", "sse"):
+            from fastapi_apcore.engine.registry import compile_network_entry
+
+            try:
+                registry_or_executor = compile_network_entry(
+                    registry,
+                    authenticator=authenticator,
+                    approval_handler=approval_handler,
+                )
+            except Exception as exc:
+                typer.echo(f"Error: {exc}", err=True)
+                raise typer.Exit(code=1)
 
         # Diagnostics MUST go to stderr: under the stdio transport, stdout is the
         # MCP JSON-RPC stream and any stray text corrupts it (strict clients like
@@ -230,9 +249,9 @@ def create_cli() -> Any:
         typer.echo(f"[fastapi-apcore] {registry.count} modules registered.", err=True)
 
         try:
-            from apcore_mcp import serve as mcp_serve
+            from apcore_kit.mcp import serve as mcp_serve
         except ImportError:
-            typer.echo("Error: apcore-mcp is required. Install with: pip install fastapi-apcore[mcp]", err=True)
+            typer.echo("Error: apcore-kit[mcp] is required. Install with: pip install fastapi-apcore[mcp]", err=True)
             raise typer.Exit(code=1)
 
         kwargs: dict[str, Any] = dict(
@@ -279,9 +298,9 @@ def create_cli() -> Any:
         from fastapi_apcore.engine.registry import get_registry
 
         try:
-            from apcore_mcp import to_openai_tools
+            from apcore_kit.mcp import to_openai_tools
         except ImportError:
-            typer.echo("Error: apcore-mcp is required. Install with: pip install fastapi-apcore[mcp]", err=True)
+            typer.echo("Error: apcore-kit[mcp] is required. Install with: pip install fastapi-apcore[mcp]", err=True)
             raise typer.Exit(code=1)
 
         registry = get_registry()
@@ -314,7 +333,7 @@ def create_cli() -> Any:
         status_filter = None
         if status is not None:
             try:
-                from apcore import TaskStatus
+                from apcore_kit.runtime import TaskStatus
 
                 status_filter = TaskStatus[status.upper()]
             except (ImportError, KeyError):
@@ -400,37 +419,38 @@ def _resolve_approval_handler(mode: str) -> Any:
         return None
     if mode == "elicit":
         try:
-            from apcore_mcp import ElicitationApprovalHandler
+            from apcore_kit.mcp import ElicitationApprovalHandler
 
             return ElicitationApprovalHandler()
         except ImportError:
-            typer.echo(f"Error: apcore-mcp >= 0.10.0 required for approval '{mode}'.", err=True)
+            typer.echo(f"Error: apcore-kit[mcp] is required for approval '{mode}'.", err=True)
             raise typer.Exit(code=1)
     if mode == "auto-approve":
-        from apcore import AutoApproveHandler
+        from apcore_kit.core import InMemoryApprovalHandler
 
-        return AutoApproveHandler()
+        return InMemoryApprovalHandler(default_decision="approved")
     if mode == "always-deny":
-        from apcore import AlwaysDenyHandler
+        from apcore_kit.core import InMemoryApprovalHandler
 
-        return AlwaysDenyHandler()
+        return InMemoryApprovalHandler(default_decision="rejected")
     typer.echo(f"Error: Unknown approval mode: '{mode}'.", err=True)
     raise typer.Exit(code=1)
 
 
 def _resolve_output_formatter(path: str | None) -> Any:
-    """Resolve a dotted path to an output formatter callable."""
+    """Resolve a dotted path to an output formatter callable.
+
+    Uses the toolkit resolver so legacy ``apcore_toolkit.*`` formatter paths
+    are translated to the unified ``apcore_kit.toolkit.*`` namespace.
+    """
 
     if path is None:
         return None
-    module_path, _, attr_name = path.rpartition(".")
-    if not module_path:
-        typer.echo(f"Error: Invalid formatter path: '{path}'.", err=True)
-        raise typer.Exit(code=1)
     try:
-        mod = importlib.import_module(module_path)
-        return getattr(mod, attr_name)
-    except (ImportError, AttributeError) as e:
+        from apcore_kit.toolkit import resolve_formatter_target
+
+        return resolve_formatter_target(path)
+    except (ImportError, AttributeError, ValueError) as e:
         typer.echo(f"Error: Cannot resolve formatter '{path}': {e}", err=True)
         raise typer.Exit(code=1)
 

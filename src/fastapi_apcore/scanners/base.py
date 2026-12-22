@@ -16,16 +16,15 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from apcore import ModuleAnnotations
-from apcore_toolkit import BaseScanner as _ToolkitBaseScanner
-from apcore_toolkit.types import ScannedModule as _CanonicalScannedModule
+from apcore_kit.core import ModuleAnnotations
+from apcore_kit.toolkit import BaseScanner as _ToolkitBaseScanner
+from apcore_kit.toolkit.types import ScannedModule as _CanonicalScannedModule
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
-# Module-ID normalisation mirrors apcore-toolkit's OpenAPI scanner
-# (``apcore-toolkit >= 0.13.0``): split camelCase/acronyms into words, replace
+# Module-ID normalisation mirrors the apcore-kit toolkit's OpenAPI scanner: split camelCase/acronyms into words, replace
 # characters outside the Canonical ID alphabet, lowercase, and strip leading
 # underscores per dot-separated segment. An ID apcore already accepts
 # (PROTOCOL_SPEC §2.7) is returned unchanged.
@@ -39,7 +38,7 @@ _LEGAL_SEGMENT_RE = re.compile(r"[a-z][a-z0-9_]*")
 class ScannedModule(_CanonicalScannedModule):
     """Result of scanning a single FastAPI endpoint.
 
-    Extends the canonical :class:`apcore_toolkit.types.ScannedModule` — every
+    Extends the canonical :class:`apcore_kit.toolkit.types.ScannedModule` — every
     shared field (``annotations``, ``examples``, ``display``,
     ``suggested_alias``, ``metadata``, ``warnings``, ...) is **inherited**, so
     this type can never drift from the canonical shape the way the previous
@@ -171,7 +170,7 @@ class BaseScanner(ABC):
         ``^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$`` (PROTOCOL_SPEC §2.7), so
         such IDs were previously rejected at registration time.
 
-        The algorithm is byte-identical to apcore-toolkit's OpenAPI scanner:
+        The algorithm is byte-identical to apcore-kit toolkit's OpenAPI scanner:
         split acronym and word boundaries, replace characters outside
         ``[A-Za-z0-9_.]`` with ``_``, lowercase, then strip leading
         underscores from each dot-separated segment and drop empty segments.

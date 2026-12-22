@@ -27,12 +27,12 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 logger = logging.getLogger("fastapi_apcore")
 
 # Modules are typed ``Any``: fastapi-apcore's local ``scanners.base.ScannedModule``
-# and the canonical ``apcore_toolkit.types.ScannedModule`` have drifted into two
+# and the canonical ``apcore_kit.toolkit.types.ScannedModule`` have drifted into two
 # distinct dataclasses. Policy application is duck-typed on the ``module_id`` and
 # ``annotations`` fields, which both variants share.
 

@@ -148,7 +148,7 @@ class TestCreateMcpServer:
         with patch(
             "fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())
         ):
-            with patch.dict("sys.modules", {"apcore_mcp": MagicMock()}):
+            with patch.dict("sys.modules", {"apcore_kit.mcp": MagicMock()}):
                 with pytest.raises(ValueError, match="app is required when scan=True"):
                     client.create_mcp_server(app=None, scan=True)
 
@@ -157,9 +157,9 @@ class TestCreateMcpServer:
         mock_mcp_module = MagicMock()
         with (
             patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
-            patch.dict("sys.modules", {"apcore_mcp": mock_mcp_module}),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
+            patch.dict("sys.modules", {"apcore_kit.mcp": mock_mcp_module}),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
             caplog.at_level(logging.WARNING, logger="fastapi_apcore"),
         ):
             try:
@@ -181,17 +181,17 @@ class TestCreateMcpServer:
             patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch("fastapi_apcore.output.get_writer", return_value=mock_writer),
-            patch("apcore.Registry") as MockRegistry,
-            patch("apcore.Executor") as MockExecutor,
+            patch("apcore_kit.core.Registry") as MockRegistry,
+            patch("apcore_kit.core.Executor") as MockExecutor,
         ):
             mock_registry = MockRegistry.return_value
             MockExecutor.return_value
-            # Patch the import of apcore_mcp.serve
+            # Patch the import of apcore_kit.mcp.serve
             import sys
 
             mock_mcp_module = MagicMock()
             mock_mcp_module.serve = mock_mcp_serve
-            with patch.dict(sys.modules, {"apcore_mcp": mock_mcp_module}):
+            with patch.dict(sys.modules, {"apcore_kit.mcp": mock_mcp_module}):
                 client.create_mcp_server(mock_app, simplify_ids=True)
 
         mock_scanner.scan.assert_called_once_with(mock_app, include=None, exclude=None)
@@ -199,12 +199,62 @@ class TestCreateMcpServer:
         mock_mcp_serve.assert_called_once()
 
 
+    def test_network_transport_serves_compiled_bound_entry(self) -> None:
+        from apcore_kit.config import ACL
+
+        client = FastAPIApcore()
+        mock_mcp_serve = MagicMock()
+        authenticator = MagicMock()
+        authenticator.authenticate = MagicMock(return_value=None)
+        acl = ACL(
+            rules=[],
+            default_effect="allow",
+        )
+        with (
+            patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
+            patch("apcore_kit.toolkit.DefaultDiscoverer") as mock_discoverer,
+        ):
+            mock_discoverer.return_value.register_into.return_value = 0
+            import sys
+
+            mock_mcp_module = MagicMock()
+            mock_mcp_module.serve = mock_mcp_serve
+            with patch.dict(sys.modules, {"apcore_kit.mcp": mock_mcp_module}):
+                client.create_mcp_server(
+                    scan=False,
+                    extensions_dir="/tmp/ext",
+                    transport="streamable-http",
+                    authenticator=authenticator,
+                    acl=acl,
+                )
+
+        mock_mcp_serve.assert_called_once()
+        backend = mock_mcp_serve.call_args.args[0]
+        assert backend.remote_governance_ready
+        assert mock_mcp_serve.call_args.kwargs["authenticator"] is authenticator
+
+    def test_network_transport_requires_authenticator(self) -> None:
+        client = FastAPIApcore()
+        with (
+            patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
+            patch("apcore_kit.toolkit.DefaultDiscoverer") as mock_discoverer,
+        ):
+            mock_discoverer.return_value.register_into.return_value = 0
+            with patch.dict("sys.modules", {"apcore_kit.mcp": MagicMock()}):
+                with pytest.raises(ValueError, match="authenticator"):
+                    client.create_mcp_server(
+                        scan=False,
+                        extensions_dir="/tmp/ext",
+                        transport="streamable-http",
+                    )
+
+
 class TestCreateCli:
     def test_raises_import_error_without_apcore_cli(self) -> None:
         client = FastAPIApcore()
         mock_app = MagicMock()
-        with patch.dict("sys.modules", {"click": None, "apcore_cli": None, "apcore_cli.cli": None}):
-            with pytest.raises(ImportError, match="apcore-cli is required"):
+        with patch.dict("sys.modules", {"click": None, "apcore_kit.cli": None, "apcore_kit.cli.cli": None}):
+            with pytest.raises(ImportError, match=r"apcore-kit\[cli\] is required"):
                 client.create_cli(mock_app)
 
     def test_returns_click_group(self) -> None:
@@ -222,11 +272,11 @@ class TestCreateCli:
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch(
-                "apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter",
+                "apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter",
                 return_value=mock_writer,
             ),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
         ):
             cli = client.create_cli(
                 mock_app,
@@ -260,10 +310,10 @@ class TestDisplayOverlayIntegration:
 
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.display.DisplayResolver") as MockResolver,
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.display.DisplayResolver") as MockResolver,
         ):
             MockResolver.return_value.resolve.return_value = resolved
             client.create_cli(mock_app, binding_path=str(tmp_path))
@@ -286,10 +336,10 @@ class TestDisplayOverlayIntegration:
 
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.display.DisplayResolver") as MockResolver,
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.display.DisplayResolver") as MockResolver,
         ):
             client.create_cli(mock_app)
 
@@ -315,10 +365,10 @@ class TestDisplayOverlayIntegration:
             patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch("fastapi_apcore.output.get_writer", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.display.DisplayResolver") as MockResolver,
-            patch.dict(sys.modules, {"apcore_mcp": mock_mcp_module}),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.display.DisplayResolver") as MockResolver,
+            patch.dict(sys.modules, {"apcore_kit.mcp": mock_mcp_module}),
         ):
             MockResolver.return_value.resolve.return_value = resolved
             client.create_mcp_server(mock_app, binding_path=str(tmp_path))
@@ -344,10 +394,10 @@ class TestDisplayOverlayIntegration:
             patch("fastapi_apcore.client.FastAPIApcore.settings", new_callable=lambda: property(lambda s: MagicMock())),
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch("fastapi_apcore.output.get_writer", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.display.DisplayResolver") as MockResolver,
-            patch.dict(sys.modules, {"apcore_mcp": mock_mcp_module}),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.display.DisplayResolver") as MockResolver,
+            patch.dict(sys.modules, {"apcore_kit.mcp": mock_mcp_module}),
         ):
             client.create_mcp_server(mock_app)
 
@@ -375,10 +425,10 @@ class TestConventionScannerIntegration:
 
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.convention_scanner.ConventionScanner", return_value=mock_conv_scanner),
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.ConventionScanner", return_value=mock_conv_scanner),
         ):
             client.create_cli(mock_app, commands_dir="/tmp/commands")
 
@@ -398,10 +448,10 @@ class TestConventionScannerIntegration:
 
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_toolkit.convention_scanner.ConventionScanner") as MockConv,
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.toolkit.ConventionScanner") as MockConv,
         ):
             client.create_cli(mock_app)
 
@@ -422,10 +472,10 @@ class TestConventionScannerIntegration:
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch("fastapi_apcore.output.get_writer"),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_mcp.serve"),
-            patch("apcore_toolkit.convention_scanner.ConventionScanner", return_value=mock_conv_scanner),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.mcp.serve"),
+            patch("apcore_kit.toolkit.ConventionScanner", return_value=mock_conv_scanner),
         ):
             client.create_mcp_server(mock_app, commands_dir="/tmp/commands", transport="stdio")
 
@@ -445,13 +495,13 @@ class TestConventionScannerIntegration:
 
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
         ):
             cli = client.create_cli(mock_app, prog_name="test-cli")
 
-        from apcore_cli.cli import GroupedModuleGroup
+        from apcore_kit.cli.cli import GroupedModuleGroup
 
         assert isinstance(cli, GroupedModuleGroup)
 
@@ -466,10 +516,10 @@ class TestConventionScannerIntegration:
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
             patch("fastapi_apcore.output.get_writer"),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_mcp.serve"),
-            patch("apcore_toolkit.convention_scanner.ConventionScanner") as MockConv,
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.mcp.serve"),
+            patch("apcore_kit.toolkit.ConventionScanner") as MockConv,
         ):
             client.create_mcp_server(mock_app, transport="stdio")
 
@@ -483,9 +533,9 @@ class TestConventionScannerIntegration:
         mock_conv.scan.return_value = [MagicMock()]
 
         with (
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
-            patch("apcore_mcp.serve"),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
+            patch("apcore_kit.mcp.serve"),
             patch(
                 "fastapi_apcore.client.FastAPIApcore._apply_convention_modules",
             ),
@@ -510,9 +560,9 @@ class TestCreateCliApCoreCliFeatures:
         mock_writer.write.return_value = []
         with (
             patch("fastapi_apcore.scanners.get_scanner", return_value=mock_scanner),
-            patch("apcore_toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
-            patch("apcore.Registry"),
-            patch("apcore.Executor"),
+            patch("apcore_kit.toolkit.output.http_proxy_writer.HTTPProxyRegistryWriter", return_value=mock_writer),
+            patch("apcore_kit.core.Registry"),
+            patch("apcore_kit.core.Executor"),
         ):
             return FastAPIApcore().create_cli(mock_app, **kwargs)
 
@@ -528,39 +578,39 @@ class TestCreateCliApCoreCliFeatures:
         sys.argv is isolated so a pytest --verbose invocation does not bleed in.
         """
         monkeypatch.setattr("sys.argv", ["pytest"])
-        with patch("apcore_cli.cli.set_verbose_help") as mock_svh:
+        with patch("apcore_kit.cli.cli.set_verbose_help") as mock_svh:
             self._make_cli(self._make_app())
         mock_svh.assert_called_once_with(False)
 
     def test_set_verbose_help_called_with_true(self, monkeypatch: Any) -> None:
         """set_verbose_help(True) is called when verbose_help=True."""
         monkeypatch.setattr("sys.argv", ["pytest"])
-        with patch("apcore_cli.cli.set_verbose_help") as mock_svh:
+        with patch("apcore_kit.cli.cli.set_verbose_help") as mock_svh:
             self._make_cli(self._make_app(), verbose_help=True)
         mock_svh.assert_called_once_with(True)
 
     def test_set_verbose_help_from_argv(self, monkeypatch: Any) -> None:
         """--verbose in sys.argv triggers set_verbose_help(True) even without verbose_help=True."""
         monkeypatch.setattr("sys.argv", ["mycli", "--verbose"])
-        with patch("apcore_cli.cli.set_verbose_help") as mock_svh:
+        with patch("apcore_kit.cli.cli.set_verbose_help") as mock_svh:
             self._make_cli(self._make_app())
         mock_svh.assert_called_once_with(True)
 
     def test_set_docs_url_called_when_provided(self) -> None:
         """set_docs_url is called with the provided URL."""
-        with patch("apcore_cli.cli.set_docs_url") as mock_sdu:
+        with patch("apcore_kit.cli.cli.set_docs_url") as mock_sdu:
             self._make_cli(self._make_app(), docs_url="https://docs.example.com/cli")
         mock_sdu.assert_called_once_with("https://docs.example.com/cli")
 
     def test_set_docs_url_called_with_none_to_clear(self) -> None:
         """set_docs_url(None) is always called to clear stale state from a prior create_cli() call."""
-        with patch("apcore_cli.cli.set_docs_url") as mock_sdu:
+        with patch("apcore_kit.cli.cli.set_docs_url") as mock_sdu:
             self._make_cli(self._make_app())
         mock_sdu.assert_called_once_with(None)
 
     def test_configure_man_help_called(self) -> None:
         """configure_man_help is called after all commands are registered."""
-        with patch("apcore_cli.shell.configure_man_help") as mock_cmh:
+        with patch("apcore_kit.cli.shell.configure_man_help") as mock_cmh:
             self._make_cli(self._make_app(), prog_name="myapp", docs_url="https://docs.example.com")
         mock_cmh.assert_called_once()
         _, kwargs = mock_cmh.call_args
@@ -570,7 +620,7 @@ class TestCreateCliApCoreCliFeatures:
 
     def test_configure_man_help_called_without_docs_url(self) -> None:
         """configure_man_help is still called even without docs_url."""
-        with patch("apcore_cli.shell.configure_man_help") as mock_cmh:
+        with patch("apcore_kit.cli.shell.configure_man_help") as mock_cmh:
             self._make_cli(self._make_app(), prog_name="myapp")
         mock_cmh.assert_called_once()
         _, kwargs = mock_cmh.call_args
@@ -592,7 +642,7 @@ class TestCreateCliApCoreCliFeatures:
 
     def test_configure_man_help_receives_cli_group(self) -> None:
         """configure_man_help is called with the constructed CLI group as first arg."""
-        with patch("apcore_cli.shell.configure_man_help") as mock_cmh:
+        with patch("apcore_kit.cli.shell.configure_man_help") as mock_cmh:
             cli = self._make_cli(self._make_app(), prog_name="myapp")
         args, _ = mock_cmh.call_args
         assert args[0] is cli

@@ -1,6 +1,6 @@
 # fastapi-apcore
 
-FastAPI integration for [apcore](https://github.com/aiperceivable/apcore-python) (AI-Perceivable Core). Expose your FastAPI routes as MCP tools with auto-discovery, Pydantic schema extraction, and built-in observability.
+FastAPI integration for [APCore Kit](https://github.com/apstack/apcore-kit) (AI-Perceivable Core 0.35). Expose your FastAPI routes as MCP tools with auto-discovery, Pydantic schema extraction, and built-in observability.
 
 ## Features
 
@@ -13,7 +13,7 @@ FastAPI integration for [apcore](https://github.com/aiperceivable/apcore-python)
 - **`@module` decorator** -- define standalone AI-callable modules with full schema enforcement
 - **YAML binding** -- zero-code module definitions via external `.binding.yaml` files
 - **MCP server** -- stdio, streamable-http, and SSE transports via `fastapi-apcore serve`
-- **Observability** -- distributed tracing, metrics, structured logging, error history, usage tracking
+- **Observability** -- metrics, structured logging, error history, and usage tracking via Step 11 `OutcomeObserver`s (tracing is delegated to OpenTelemetry in your host application)
 - **Input validation** -- validate tool inputs against Pydantic schemas before execution
 - **CLI-first workflow** -- `fastapi-apcore scan` + `fastapi-apcore serve` for zero-intrusion integration
 - **MCP Tool Explorer** -- browser UI for inspecting modules via `--explorer`
@@ -28,11 +28,21 @@ FastAPI integration for [apcore](https://github.com/aiperceivable/apcore-python)
 ## Requirements
 
 - Python >= 3.11
-- FastAPI >= 0.100
-- apcore >= 0.33.0
-- apcore-toolkit >= 0.15.0
-- apcore-mcp >= 0.23.4 (optional, `[mcp]` extra)
-- apcore-cli >= 0.14.1 (optional, `[cli]` extra)
+- FastAPI >= 0.168.3
+- Pydantic >= 2.14.4
+- Starlette >= 1.11.2
+- apcore-kit[toolkit] >= 0.3.0 (targets APCore 0.35; the unified SDK)
+- apcore-kit[mcp] >= 0.3.0 (optional, `[mcp]` extra)
+- apcore-kit[cli] >= 0.3.0 (optional, `[cli]` extra, with `click` and `typer`)
+
+The apcore floor tracks the paired **APCore 0.35 / APCore Kit 0.3** release train.
+`apcore-kit` re-exports Core from `apcore_kit.core`, so one install provides both
+Core (`Registry`, `Executor`, `Context`, `Identity`, `@module`) and the toolkit
+(`OpenAPIScanner`, `RegistryWriter`, `DisplayResolver`, `ConventionScanner`,
+`HTTPProxyRegistryWriter`). The retired split distributions `apcore`,
+`apcore-toolkit`, `apcore-mcp`, and `apcore-cli` are no longer dependencies;
+`apcore_kit.config` supplies `ACL`/`ACLAuthorizer`/`Config`, and `apcore_kit.runtime`
+supplies `AsyncTaskManager`/`EventEmitter`.
 
 ## Installation
 
@@ -188,7 +198,7 @@ apcore.settings           # ApcoreSettings
 apcore.metrics_collector   # MetricsCollector | None
 apcore.context_factory    # FastAPIContextFactory
 apcore.task_manager       # AsyncTaskManager
-apcore.extension_manager  # ExtensionManager
+apcore.extensions         # explicit extension setup (discoverer, validator, ACL, authorizer)
 
 # Module execution
 result = apcore.call("math.add", {"a": 1, "b": 2})
@@ -277,7 +287,7 @@ apcore.create_mcp_server(
 
 `binding_path` accepts a single `.binding.yaml` file or a directory of `*.binding.yaml` files. When set, `DisplayResolver` resolves `metadata["display"]["mcp"]` on all scanned modules before they are registered, so MCP tool names and descriptions reflect the overlay.
 
-`commands_dir` points to a directory of plain Python function files. When set, `ConventionScanner` from `apcore-toolkit` scans for public functions and registers them as additional modules alongside the scanned API routes (§5.14).
+`commands_dir` points to a directory of plain Python function files. When set, `ConventionScanner` from `apcore-kit` scans for public functions and registers them as additional modules alongside the scanned API routes (§5.14).
 
 ## `create_cli()` Reference
 
@@ -303,9 +313,9 @@ if __name__ == "__main__":
 
 Each scanned route becomes a CLI command named after `display.cli.alias` from the binding overlay (or the module_id if no overlay is set). The commands forward HTTP requests to the running API using `HTTPProxyRegistryWriter`. Built-in subcommands include `list`, `describe`, `completion`, and `man`.
 
-`create_cli()` runs a proxy preflight by default (`validate_proxy=True`). It resolves inherited and referenced OpenAPI parameters through apcore-toolkit's effective-parameter scanner, then refuses to register any operation the HTTP proxy cannot forward losslessly — for example a query parameter on a JSON-body `POST`, a body on a query-method route, or conflicting path/query/body names. The error names every offending module. Pass `validate_proxy=False` to keep the legacy best-effort behaviour. Native scanning (`scan_source="native"`) skips this check because it has no OpenAPI document to resolve against.
+`create_cli()` runs a proxy preflight by default (`validate_proxy=True`). It resolves inherited and referenced OpenAPI parameters through apcore-kit's effective-parameter scanner, then refuses to register any operation the HTTP proxy cannot forward losslessly — for example a query parameter on a JSON-body `POST`, a body on a query-method route, or conflicting path/query/body names. The error names every offending module. Pass `validate_proxy=False` to keep the legacy best-effort behaviour. Native scanning (`scan_source="native"`) skips this check because it has no OpenAPI document to resolve against.
 
-`commands_dir` points to a directory of plain Python function files. When set, `ConventionScanner` from `apcore-toolkit` scans for public functions and registers them as additional modules alongside the scanned API routes (§5.14).
+`commands_dir` points to a directory of plain Python function files. When set, `ConventionScanner` from `apcore-kit` scans for public functions and registers them as additional modules alongside the scanned API routes (§5.14).
 
 ### Display Overlay (`binding_path`)
 
@@ -365,17 +375,18 @@ All settings are read from environment variables with the `APCORE_` prefix:
 | `APCORE_JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
 | `APCORE_JWT_AUDIENCE` | — | Expected JWT audience claim |
 | `APCORE_JWT_ISSUER` | — | Expected JWT issuer claim |
-| `APCORE_ACL_PATH` | — | Path to ACL YAML rules file |
-| `APCORE_MIDDLEWARES` | — | Comma-separated middleware dotted paths |
+| `APCORE_ACL_PATH` | — | Path to ACL YAML rules file (wrapped in `ACLAuthorizer`) |
+| `APCORE_MIDDLEWARES` | — | **Retired** in APCore 0.35; ignored with a warning |
 
 #### Access control (ACL)
 
-Set `APCORE_ACL_PATH` to a YAML rules file and apcore enforces role-based
-`allow`/`deny` on every module call. Roles come from the request's
-authenticated user: `FastAPIContextFactory` reads `request.state.user`
-(`roles` / `groups` / `scopes`) into the apcore `Identity` that ACL conditions
-match against. A denied call raises `ACLDeniedError`, which your route maps to
-HTTP 403.
+Set `APCORE_ACL_PATH` to a YAML rules file and fastapi-apcore loads it with
+Kit's `ACL.load()` and wires an `ACLAuthorizer` into the governed `Executor`
+constructor. apcore then enforces role-based `allow`/`deny` on every module
+call. Roles come from the request's authenticated user: `FastAPIContextFactory`
+reads `request.state.user` (`roles` / `groups` / `scopes`) into the apcore
+`Identity` that ACL conditions match against. A denied call raises
+`ACLDeniedError`, which your route maps to HTTP 403.
 
 ```yaml
 # acl.yaml
@@ -395,9 +406,16 @@ plus integration tests (`tests/test_acl_demo.py`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `APCORE_TRACING` | — | Enable tracing: `true` or JSON config |
-| `APCORE_METRICS` | — | Enable metrics: `true` or JSON config |
-| `APCORE_OBSERVABILITY_LOGGING` | — | Enable structured logging: `true` or JSON config |
+| `APCORE_METRICS` | — | Enable metrics: `true` or JSON config (`MetricsCollector` + `MetricsObserver`) |
+| `APCORE_OBSERVABILITY_LOGGING` | — | Enable structured logging: `true` or JSON config (`ContextLogger` + `LoggingObserver`) |
+| `APCORE_TRACING` | — | **Retired** in APCore 0.35; configure standard OpenTelemetry in your host application |
+
+Metrics, usage tracking, error history, and structured logging are installed as
+Step 11 `OutcomeObserver`s on the governed executor
+(`MetricsObserver`, `UsageObserver`, `ErrorHistoryObserver`, `LoggingObserver`).
+The removed `*Middleware` classes (`MetricsMiddleware`, `ObsLoggingMiddleware`,
+`ErrorHistoryMiddleware`, `UsageMiddleware`, tracing middleware/exporters) have
+no compatibility shim.
 
 ### Task Management
 
@@ -412,15 +430,15 @@ plus integration tests (`tests/test_acl_demo.py`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `APCORE_EXECUTOR_CONFIG` | — | JSON string for Executor configuration |
+| `APCORE_EXECUTOR_CONFIG` | — | JSON object of Core `ExecutorSettings` fields |
 | `APCORE_CONTEXT_FACTORY` | — | Dotted path to custom ContextFactory class |
-| `APCORE_HOT_RELOAD` | `false` | Watch module files for changes |
+| `APCORE_HOT_RELOAD` | `false` | **Retired** (OS file watching removed); use `apcore_kit.runtime.ManagedReloader` explicitly |
 | `APCORE_HOT_RELOAD_PATHS` | — | Comma-separated paths to watch |
 | `APCORE_EMBEDDED_SERVER` | — | Auto-start MCP server on init: `true` or JSON config |
 | `APCORE_OUTPUT_FORMATTER` | — | Dotted path to output formatter function |
 | `APCORE_AI_ENHANCE` | `false` | Enable AI metadata enhancement |
 
-See `fastapi_apcore.ApcoreSettings` for the full list of 40 settings.
+See `fastapi_apcore.ApcoreSettings` for the full list of settings. `APCORE_MIDDLEWARES` and `APCORE_TRACING` are accepted for configuration compatibility but retired in APCore 0.35 and ignored with a warning.
 
 ## CLI Reference
 
@@ -530,7 +548,7 @@ Everything in `engine/` is internal wiring that `FastAPIApcore` manages automati
 fastapi-apcore bridges FastAPI to the apcore protocol:
 
 ```
-FastAPI App -> FastAPIApcore -> apcore (Registry/Executor) -> apcore-mcp (MCP Server)
+FastAPI App -> FastAPIApcore -> apcore_kit.core (Registry/Executor) -> apcore_kit.mcp / apcore_kit.cli
 ```
 
 All apcore types are re-exported for convenience:
@@ -538,15 +556,34 @@ All apcore types are re-exported for convenience:
 ```python
 from fastapi_apcore import (
     Registry, Executor, Context, Identity, Config,
-    ACL, Middleware, ModuleAnnotations, FunctionModule,
+    ACL, ACLAuthorizer, ModuleAnnotations, FunctionModule,
     CancelToken, PreflightResult, ModuleError,
     ExecutionCancelledError, ModuleDisabledError,
-    ApprovalHandler, AutoApproveHandler, AlwaysDenyHandler,
+    ApprovalHandler, InMemoryApprovalHandler,
     EventEmitter, EventSubscriber, ApCoreEvent,
-    HTTPProxyRegistryWriter,  # lazy import, requires apcore-toolkit
+    HTTPProxyRegistryWriter,  # lazy import, from apcore-kit toolkit
     module,  # @module decorator
 )
 ```
+
+## Migrating from 0.6 to APCore Kit 0.3 / APCore 0.35
+
+- Replace imports from `apcore`, `apcore_toolkit`, `apcore_mcp`, and `apcore_cli`:
+  - `apcore` -> `apcore_kit.core` (submodules too, e.g. `apcore.registry.types` -> `apcore_kit.core.registry.types`)
+  - `apcore.ACL` / `apcore.Config` -> `apcore_kit.config`
+  - `apcore.module` decorator -> `apcore_kit.core.decorator.module`
+  - `AsyncTaskManager` / events -> `apcore_kit.runtime`
+  - metrics / logging / usage exporters -> `apcore_kit.ops`
+  - `ErrorHistory*` / `Usage*` / `ThresholdAlert*` -> `apcore_kit.core.perception`
+  - toolkit / mcp / cli -> `apcore_kit.toolkit` / `apcore_kit.mcp` / `apcore_kit.cli`
+- Removed symbols are no longer re-exported: `Middleware` (and all
+  `*Middleware` classes), `AutoApproveHandler`, `AlwaysDenyHandler`, and
+  `ExtensionManager` (use explicit `Registry`/`Executor` wiring). `ACL` is wired
+  with `ACLAuthorizer` in the `Executor` constructor; use
+  `InMemoryApprovalHandler(default_decision="approved" | "rejected")` in place of
+  the removed auto-approve / always-deny handlers.
+- `FastAPIApcore.extension_manager` is a deprecated alias for the new
+  `FastAPIApcore.extensions` (explicit discoverer/validator/ACL/authorizer setup).
 
 ## License
 

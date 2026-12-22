@@ -23,11 +23,11 @@ async def report_progress(
 ) -> None:
     """Report execution progress to the MCP client."""
     try:
-        from apcore_mcp import report_progress as _report_progress
+        from apcore_kit.mcp import report_progress as _report_progress
 
         await _report_progress(context, progress, total=total, message=message)
     except ImportError:
-        logger.debug("apcore-mcp not installed; report_progress is a no-op")
+        logger.debug("apcore-kit[mcp] not installed; report_progress is a no-op")
 
 
 async def elicit(
@@ -37,12 +37,12 @@ async def elicit(
 ) -> dict[str, Any] | None:
     """Ask the MCP client for user input via elicitation."""
     try:
-        from apcore_mcp import elicit as _elicit
+        from apcore_kit.mcp import elicit as _elicit
 
         result = await _elicit(context, message, requested_schema=requested_schema)
         return result  # type: ignore[return-value]
     except ImportError:
-        logger.debug("apcore-mcp not installed; elicit returns None")
+        logger.debug("apcore-kit[mcp] not installed; elicit returns None")
         return None
 
 
@@ -106,7 +106,7 @@ def cancellable_call(
     timeout: float | None = None,
 ) -> dict[str, Any]:
     """Execute an apcore module with CancelToken."""
-    from apcore import CancelToken, Context
+    from apcore_kit.core import CancelToken, Context
     from fastapi_apcore.engine.registry import get_context_factory, get_executor
     from fastapi_apcore.engine.config import get_apcore_settings
 
@@ -152,7 +152,7 @@ async def cancellable_call_async(
 ) -> dict[str, Any]:
     """Execute an apcore module asynchronously with CancelToken."""
     import asyncio
-    from apcore import CancelToken, Context
+    from apcore_kit.core import CancelToken, Context
     from fastapi_apcore.engine.registry import get_context_factory, get_executor
     from fastapi_apcore.engine.config import get_apcore_settings
 

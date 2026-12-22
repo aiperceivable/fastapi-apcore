@@ -25,7 +25,7 @@ class FastAPIContextFactory:
         Returns:
             An apcore Context populated with identity and trace information.
         """
-        from apcore import Context
+        from apcore_kit.core import Context
 
         identity = self._extract_identity(request)
         trace_parent = self._extract_trace_parent(request)
@@ -44,7 +44,7 @@ class FastAPIContextFactory:
         Returns:
             An apcore Identity (anonymous when no authenticated user is found).
         """
-        from apcore import Identity
+        from apcore_kit.core import Identity
 
         # FastAPI common pattern: user set on request.state by auth middleware/dependency
         state = getattr(request, "state", None)
@@ -99,7 +99,7 @@ class FastAPIContextFactory:
             return None
 
         try:
-            from apcore import TraceContext
+            from apcore_kit.core import TraceContext
 
             return TraceContext.extract({"traceparent": traceparent})
         except (ImportError, ValueError):

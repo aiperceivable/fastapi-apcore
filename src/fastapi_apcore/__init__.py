@@ -19,43 +19,42 @@ from fastapi_apcore.engine.context import FastAPIContextFactory
 from fastapi_apcore.scanners import get_scanner
 from fastapi_apcore.scanners.base import BaseScanner, ScannedModule
 
-# Re-export apcore core types for convenience
-from apcore import (
-    ACL,
-    Config,
-    Context,
-    Executor,
-    Identity,
-    Middleware,
-    Registry,
-    ModuleAnnotations,
-    FunctionModule,
-    ModuleExample,
+# Re-export apcore core types for convenience (APCore Kit 0.3 / APCore 0.35)
+from apcore_kit.config import ACL, ACLAuthorizer, Config
+from apcore_kit.core import (
+    ACLDeniedError,
     ApprovalHandler,
-    AutoApproveHandler,
-    AlwaysDenyHandler,
+    CancelToken,
+    Context,
+    ExecutionCancelledError,
+    Executor,
+    FunctionModule,
+    Identity,
+    InMemoryApprovalHandler,
+    InvalidInputError,
+    ModuleAnnotations,
+    ModuleDisabledError,
+    ModuleError,
+    ModuleExample,
+    ModuleNotFoundError,
+    PreflightResult,
+    Registry,
+    SchemaValidationError,
+)
+from apcore_kit.runtime import (
+    ApCoreEvent,
     EventEmitter,
     EventSubscriber,
-    ApCoreEvent,
-    CancelToken,
-    PreflightResult,
-    ExecutionCancelledError,
-    ModuleError,
-    ModuleNotFoundError,
-    ModuleDisabledError,
-    ACLDeniedError,
-    SchemaValidationError,
-    InvalidInputError,
 )
 
 # Convenience re-exports
-from apcore import module  # noqa: F401 — @module decorator
+from apcore_kit.core.decorator import module  # noqa: F401 — @module decorator
 
 
 def __getattr__(name: str) -> object:
     """Lazy imports for optional-dependency types."""
     if name == "HTTPProxyRegistryWriter":
-        from apcore_toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
+        from apcore_kit.toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
 
         return HTTPProxyRegistryWriter
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -75,18 +74,17 @@ __all__ = [
     "get_scanner",
     # apcore re-exports
     "ACL",
+    "ACLAuthorizer",
     "Config",
     "Context",
     "Executor",
     "Identity",
-    "Middleware",
     "Registry",
     "ModuleAnnotations",
     "FunctionModule",
     "ModuleExample",
     "ApprovalHandler",
-    "AutoApproveHandler",
-    "AlwaysDenyHandler",
+    "InMemoryApprovalHandler",
     "EventEmitter",
     "EventSubscriber",
     "ApCoreEvent",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apcore_toolkit.serializers import annotations_to_dict
+from apcore_kit.toolkit.serializers import annotations_to_dict
 
 
 def module_to_dict(module: Any) -> dict[str, Any]:

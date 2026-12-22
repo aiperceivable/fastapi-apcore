@@ -103,23 +103,23 @@ class TestExecutorCallAsync:
 
 
 # ---------------------------------------------------------------------------
-# report_progress / elicit -- graceful degradation without apcore_mcp
+# report_progress / elicit -- graceful degradation without apcore_kit.mcp
 # ---------------------------------------------------------------------------
 
 
 class TestMCPHelpers:
-    """Tests for report_progress and elicit when apcore_mcp is not installed."""
+    """Tests for report_progress and elicit when apcore_kit.mcp is not installed."""
 
     @pytest.mark.asyncio
     async def test_report_progress_noop_without_mcp(self):
-        """report_progress silently does nothing when apcore_mcp is absent."""
-        with mock.patch.dict("sys.modules", {"apcore_mcp": None}):
+        """report_progress silently does nothing when apcore_kit.mcp is absent."""
+        with mock.patch.dict("sys.modules", {"apcore_kit.mcp": None}):
             # Should not raise
             await shortcuts.report_progress(None, 0.5, total=1.0, message="halfway")
 
     @pytest.mark.asyncio
     async def test_elicit_returns_none_without_mcp(self):
-        """elicit returns None when apcore_mcp is absent."""
-        with mock.patch.dict("sys.modules", {"apcore_mcp": None}):
+        """elicit returns None when apcore_kit.mcp is absent."""
+        with mock.patch.dict("sys.modules", {"apcore_kit.mcp": None}):
             result = await shortcuts.elicit(None, "Pick one")
             assert result is None

@@ -1,21 +1,24 @@
 """Extension adapter layer for apcore.
 
-Implements apcore protocols (Discoverer, ModuleValidator) with FastAPI-specific
-logic, and provides setup_extensions() to build a configured ExtensionManager.
+Implements FastAPI-specific discovery and module validation on top of the
+APCore Kit toolkit, and provides ``setup_extensions()`` to build the explicit
+extension/governance assembly used by the adapter.
+
+APCore 0.35 removed ``ExtensionManager``: governance (authorizer, approval
+handler, audit) is wired in the ``Executor`` constructor instead. This module
+therefore returns a plain ``ExtensionSetup`` dataclass rather than a mutable
+manager.
 """
 
 from __future__ import annotations
 
 import importlib
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from apcore import (
-    MAX_MODULE_ID_LENGTH,
-    RESERVED_WORDS,
-    ExtensionManager,
-)
+from apcore_kit.core.registry import MAX_MODULE_ID_LENGTH, RESERVED_WORDS
 
 if TYPE_CHECKING:
     from fastapi_apcore.engine.config import ApcoreSettings
@@ -25,8 +28,6 @@ logger = logging.getLogger("fastapi_apcore")
 
 class FastAPIDiscoverer:
     """Discovers apcore modules from FastAPI project structure.
-
-    Implements the apcore Discoverer protocol.
 
     Discovery sources:
     1. YAML binding files from APCORE_MODULE_DIR matching APCORE_BINDING_PATTERN
@@ -47,7 +48,8 @@ class FastAPIDiscoverer:
     def _load_bindings(self, module_dir: Path) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         try:
-            from apcore import BindingLoader, FunctionModule, Registry
+            from apcore_kit.core import FunctionModule, Registry
+            from apcore_kit.toolkit import BindingLoader
 
             temp_registry = Registry()
             loader = BindingLoader()
@@ -62,7 +64,7 @@ class FastAPIDiscoverer:
                     results.append({"module_id": fm.module_id, "module": fm})
             logger.info("Discovered %d binding modules from %s", len(results), module_dir)
         except ImportError:
-            logger.warning("apcore.BindingLoader not available; skipping binding files")
+            logger.warning("apcore_kit.toolkit.BindingLoader not available; skipping binding files")
         except Exception:
             logger.exception("Error loading binding files from %s", module_dir)
         return results
@@ -71,7 +73,7 @@ class FastAPIDiscoverer:
     def _adapt_module(fm: Any, function_module_cls: type) -> Any:
         """Apply Pydantic flattening to discovered modules."""
         try:
-            from apcore_toolkit import flatten_pydantic_params
+            from apcore_kit.toolkit import flatten_pydantic_params
 
             func = fm._func
             flattened = flatten_pydantic_params(func)
@@ -89,8 +91,7 @@ class FastAPIDiscoverer:
                     examples=getattr(fm, "examples", None),
                     input_schema=fm.input_schema,
                     output_schema=fm.output_schema,
-                    # apcore 0.33.0 added resources (e.g. a per-module
-                    # timeout); rebuilding the module must not drop it.
+                    # Preserve declared resources (e.g. a per-module timeout).
                     resources=getattr(fm, "resources", None),
                 )
         except (ImportError, AttributeError):
@@ -106,7 +107,7 @@ class FastAPIDiscoverer:
                 for attr_name in dir(module):
                     obj = getattr(module, attr_name)
                     if callable(obj) and hasattr(obj, "apcore_module"):
-                        fm = obj.apcore_module  # type: ignore[union-attr]
+                        fm = obj.apcore_module
                         results.append({"module_id": fm.module_id, "module": fm})
             except ImportError:
                 continue
@@ -118,7 +119,8 @@ class FastAPIDiscoverer:
 class FastAPIModuleValidator:
     """Validates modules against FastAPI-specific rules.
 
-    Implements the apcore ModuleValidator protocol.
+    Implements the apcore ModuleValidator protocol (attached to the Registry
+    with ``registry.set_validator()``).
     """
 
     def __init__(self, extra_validators: list[Any] | None = None) -> None:
@@ -145,29 +147,65 @@ class FastAPIModuleValidator:
         return errors
 
 
-def setup_extensions(settings: ApcoreSettings) -> ExtensionManager:
-    """Build and configure an ExtensionManager from settings."""
-    ext_mgr = ExtensionManager()
-    ext_mgr.register("discoverer", FastAPIDiscoverer(settings))
+@dataclass
+class ExtensionSetup:
+    """Explicit extension and governance assembly for the FastAPI adapter.
+
+    Replaces the removed ``ExtensionManager``. ``get_executor()`` consumes the
+    discoverer/validator and wires ``authorizer`` (built from the Kit ``ACL``)
+    into the governed Core ``Executor`` constructor.
+    """
+
+    discoverer: FastAPIDiscoverer
+    module_validator: FastAPIModuleValidator
+    acl: Any | None = None
+    authorizer: Any | None = None
+
+    def get(self, name: str) -> Any | None:
+        """Compatibility accessor for the previous manager's named lookups."""
+        return {
+            "discoverer": self.discoverer,
+            "module_validator": self.module_validator,
+            "acl": self.acl,
+            "authorizer": self.authorizer,
+        }.get(name)
+
+
+def setup_extensions(settings: ApcoreSettings) -> ExtensionSetup:
+    """Build the explicit extension/governance assembly from settings."""
+    discoverer = FastAPIDiscoverer(settings)
     extra_validators = _resolve_extra_validators(settings.module_validators)
-    ext_mgr.register("module_validator", FastAPIModuleValidator(extra_validators))
-    for mw_path in settings.middlewares:
-        mw = _import_and_instantiate(mw_path)
-        if mw is not None:
-            ext_mgr.register("middleware", mw)
+    module_validator = FastAPIModuleValidator(extra_validators)
+
+    if settings.middlewares:
+        logger.warning(
+            "APCORE_MIDDLEWARES=%s is retired in APCore 0.35; Middleware classes were removed. "
+            "Use typed extensions (admission_guards / outcome_observers) instead; ignoring.",
+            settings.middlewares,
+        )
+    if settings.tracing:
+        logger.warning(
+            "APCORE_TRACING is retired in APCore 0.35; tracing middleware/exporters were removed. "
+            "Configure OpenTelemetry in your application instead; ignoring."
+        )
+
+    acl = None
+    authorizer = None
     if settings.acl_path:
         try:
-            from apcore import ACL
+            from apcore_kit.config import ACL, ACLAuthorizer
 
             acl = ACL.load(settings.acl_path)
-            ext_mgr.register("acl", acl)
+            authorizer = ACLAuthorizer(acl)
         except Exception:
             logger.exception("Failed to load ACL from %s", settings.acl_path)
-    if settings.tracing:
-        exporter = _build_span_exporter(settings.tracing)
-        if exporter is not None:
-            ext_mgr.register("span_exporter", exporter)
-    return ext_mgr
+
+    return ExtensionSetup(
+        discoverer=discoverer,
+        module_validator=module_validator,
+        acl=acl,
+        authorizer=authorizer,
+    )
 
 
 def _resolve_extra_validators(paths: list[str]) -> list[Any]:
@@ -188,35 +226,3 @@ def _import_and_instantiate(dotted_path: str) -> Any | None:
     except Exception:
         logger.warning("Failed to import %s", dotted_path, exc_info=True)
         return None
-
-
-def _build_span_exporter(config: bool | dict[str, Any]) -> Any | None:
-    try:
-        if config is True:
-            from apcore import StdoutExporter
-
-            return StdoutExporter()
-        if isinstance(config, dict):
-            exporter_name = config.get("exporter", "stdout")
-            if exporter_name == "stdout":
-                from apcore import StdoutExporter
-
-                return StdoutExporter()
-            if exporter_name == "in_memory":
-                from apcore import InMemoryExporter
-
-                return InMemoryExporter()
-            if exporter_name == "otlp":
-                from apcore import OTLPExporter
-
-                kwargs: dict[str, Any] = {}
-                if "otlp_endpoint" in config:
-                    kwargs["endpoint"] = config["otlp_endpoint"]
-                if "otlp_service_name" in config:
-                    kwargs["service_name"] = config["otlp_service_name"]
-                return OTLPExporter(**kwargs)
-    except ImportError:
-        logger.warning("Tracing exporter not available; skipping")
-    except Exception:
-        logger.exception("Failed to build span exporter")
-    return None

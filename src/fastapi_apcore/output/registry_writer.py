@@ -1,6 +1,6 @@
 """FastAPI-aware registry writer.
 
-Extends apcore-toolkit's RegistryWriter. Unlike Django, FastAPI endpoints
+Extends apcore-kit's Toolkit RegistryWriter. Unlike Django, FastAPI endpoints
 don't have a request parameter that needs stripping.
 """
 
@@ -10,10 +10,10 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
-from apcore_toolkit.output.registry_writer import RegistryWriter
+from apcore_kit.toolkit.output.registry_writer import RegistryWriter
 
 if TYPE_CHECKING:
-    from apcore_toolkit.types import ScannedModule
+    from apcore_kit.toolkit.types import ScannedModule
 
 logger = logging.getLogger("fastapi_apcore")
 
@@ -37,8 +37,8 @@ class FastAPIRegistryWriter(RegistryWriter):
         verifiers: Any = None,
         allowed_prefixes: list[str] | None = None,
     ) -> list[Any]:
-        from apcore_toolkit.output.types import WriteResult
-        from apcore_toolkit.output.verifiers import RegistryVerifier, run_verifier_chain
+        from apcore_kit.toolkit.output.types import WriteResult
+        from apcore_kit.toolkit.output.verifiers import RegistryVerifier, run_verifier_chain
 
         results: list[WriteResult] = []
         for mod in modules:

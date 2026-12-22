@@ -340,14 +340,14 @@ class TestScannedModuleCanonical:
     own RegistryWriter)."""
 
     def test_is_subclass_of_canonical(self) -> None:
-        from apcore_toolkit.types import ScannedModule as Canonical
+        from apcore_kit.toolkit.types import ScannedModule as Canonical
 
         from fastapi_apcore.scanners.base import ScannedModule
 
         assert issubclass(ScannedModule, Canonical)
 
     def test_inherits_canonical_fields_and_keeps_fastapi_fields(self) -> None:
-        from apcore_toolkit.types import ScannedModule as Canonical
+        from apcore_kit.toolkit.types import ScannedModule as Canonical
 
         from fastapi_apcore.scanners.base import ScannedModule
 
@@ -407,7 +407,7 @@ class TestCanonicalModuleIds:
         assert "items.list_items_items.get" in ids
 
     def test_generated_ids_register(self) -> None:
-        from apcore import Registry
+        from apcore_kit.core import Registry
 
         from fastapi_apcore.output import get_writer
 

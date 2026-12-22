@@ -18,14 +18,14 @@ class TestGetWriter:
 
     def test_get_writer_yaml_returns_yaml_writer(self) -> None:
         """Passing 'yaml' should return a YAMLWriter instance."""
-        from apcore_toolkit.output.yaml_writer import YAMLWriter
+        from apcore_kit.toolkit.output.yaml_writer import YAMLWriter
 
         writer = get_writer("yaml")
         assert isinstance(writer, YAMLWriter)
 
     def test_get_writer_http_proxy_returns_http_proxy_writer(self) -> None:
         """Passing 'http-proxy' should return an HTTPProxyRegistryWriter."""
-        from apcore_toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
+        from apcore_kit.toolkit.output.http_proxy_writer import HTTPProxyRegistryWriter
 
         writer = get_writer("http-proxy", base_url="http://localhost:8000")
         assert isinstance(writer, HTTPProxyRegistryWriter)
@@ -105,7 +105,7 @@ class TestAnnotationPreservation:
         )
 
     def test_writer_preserves_annotations_into_registry(self) -> None:
-        from apcore import ModuleAnnotations, Registry
+        from apcore_kit.core import ModuleAnnotations, Registry
 
         registry = Registry()
         mod = self._scanned(ModuleAnnotations(destructive=True, requires_approval=True))
@@ -117,7 +117,7 @@ class TestAnnotationPreservation:
         assert definition.annotations.requires_approval is True
 
     def test_none_annotations_do_not_break_registration(self) -> None:
-        from apcore import Registry
+        from apcore_kit.core import Registry
 
         registry = Registry()
         FastAPIRegistryWriter().write([self._scanned(None)], registry)
@@ -129,8 +129,8 @@ class TestSharedConformance:
     FastAPI writer — the same check django-apcore and other adapters run."""
 
     def test_annotations_preserved_via_shared_verifier(self) -> None:
-        from apcore import ModuleAnnotations, Registry
-        from apcore_toolkit.conformance import assert_annotations_preserved
+        from apcore_kit.core import ModuleAnnotations, Registry
+        from apcore_kit.toolkit.conformance import assert_annotations_preserved
 
         from fastapi_apcore.scanners.base import ScannedModule
 

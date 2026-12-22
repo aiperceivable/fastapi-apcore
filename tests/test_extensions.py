@@ -6,9 +6,10 @@ import os
 from types import SimpleNamespace
 from unittest import mock
 
-from apcore import MAX_MODULE_ID_LENGTH, RESERVED_WORDS, ExtensionManager
+from apcore_kit.core.registry import MAX_MODULE_ID_LENGTH, RESERVED_WORDS
 from fastapi_apcore.engine.config import ApcoreSettings, get_apcore_settings
 from fastapi_apcore.engine.extensions import (
+    ExtensionSetup,
     FastAPIDiscoverer,
     FastAPIModuleValidator,
     _import_and_instantiate,
@@ -141,16 +142,28 @@ class TestFastAPIDiscoverer:
 class TestSetupExtensions:
     """Tests for setup_extensions."""
 
-    def test_setup_extensions_creates_manager(self):
+    def test_setup_extensions_creates_setup(self):
         settings = _default_settings()
-        mgr = setup_extensions(settings)
-        assert isinstance(mgr, ExtensionManager)
+        setup = setup_extensions(settings)
+        assert isinstance(setup, ExtensionSetup)
 
     def test_setup_extensions_registers_discoverer_and_validator(self):
         settings = _default_settings()
-        mgr = setup_extensions(settings)
-        # The manager should have at least discoverer and module_validator
-        assert isinstance(mgr, ExtensionManager)
+        setup = setup_extensions(settings)
+        assert isinstance(setup.discoverer, FastAPIDiscoverer)
+        assert isinstance(setup.module_validator, FastAPIModuleValidator)
+        assert setup.acl is None
+        assert setup.authorizer is None
+
+    def test_setup_extensions_wires_acl_authorizer(self, tmp_path):
+        from apcore_kit.config import ACLAuthorizer
+
+        acl_file = tmp_path / "acl.yaml"
+        acl_file.write_text("default_effect: deny\nrules: []\n")
+        settings = _default_settings(acl_path=str(acl_file))
+        setup = setup_extensions(settings)
+        assert setup.acl is not None
+        assert isinstance(setup.authorizer, ACLAuthorizer)
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +200,7 @@ class TestAdaptModuleResources:
     """Rebuilding a flattened module must keep its metadata and resources."""
 
     def test_resources_survive_pydantic_flattening(self):
-        from apcore import FunctionModule, ModuleExample
+        from apcore_kit.core import FunctionModule, ModuleExample
         from pydantic import BaseModel
 
         class Filters(BaseModel):

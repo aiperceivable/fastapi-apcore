@@ -4,7 +4,7 @@
 # module call. Rules are evaluated first-match-wins; a call that matches no
 # rule falls through to `default_effect`.
 #
-# Contract (apcore.acl.ACL):
+# Contract (apcore_kit.config.ACL):
 #   callers     - list of caller-id glob patterns ("*" = any caller)
 #   targets     - list of module-id glob patterns  ("*" = any module)
 #   effect      - "allow" | "deny"

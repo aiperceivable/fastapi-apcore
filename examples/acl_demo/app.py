@@ -6,8 +6,9 @@ apcore module calls made from within request handlers.
 How it works
 ------------
 1. ``APCORE_ACL_PATH`` points apcore at ``acl.yaml``. On first Executor access,
-   fastapi-apcore's ``setup_extensions()`` calls ``ACL.load(path)`` and applies
-   it to the Executor (``executor.set_acl(acl)``).
+   fastapi-apcore's ``setup_extensions()`` loads it with Kit's ``ACL.load(path)``
+   and wires the resulting ``ACLAuthorizer`` into the governed Executor
+   constructor (``Executor(registry, authorizer=ACLAuthorizer(acl), ...)``).
 2. A (simulated) auth dependency attaches a user with ``roles`` to
    ``request.state.user``.
 3. Each route calls an apcore module via ``apcore.call_async(module_id, ...,

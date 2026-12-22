@@ -8,8 +8,9 @@ on apcore module calls made from within request handlers.
 - Loading an ACL from YAML via `APCORE_ACL_PATH`.
 - Mapping a FastAPI request's authenticated user (`request.state.user`) to an
   apcore `Identity(roles=...)` through `FastAPIContextFactory`.
-- Role-based `allow`/`deny` enforced by the Executor before a module runs, with
-  denied calls surfacing as `ACLDeniedError` → HTTP 403.
+- Role-based `allow`/`deny` enforced by the governed Executor through Kit's
+  `ACLAuthorizer` before a module runs, with denied calls surfacing as
+  `ACLDeniedError` → HTTP 403.
 
 ## Files
 
@@ -54,6 +55,10 @@ HTTP request
                       ├─ allow → module runs
                       └─ deny  → ACLDeniedError → HTTP 403
 ```
+
+APCore 0.35 wires governance in the Executor constructor; fastapi-apcore loads
+`ACL` from `APCORE_ACL_PATH` with `apcore_kit.config.ACL.load()` and passes
+`ACLAuthorizer(acl)` to the Executor.
 
 ACL guards **apcore module calls** (the Executor), not raw FastAPI routes — so
 the same rules apply whether a module is invoked from a FastAPI handler (as

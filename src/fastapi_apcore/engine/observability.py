@@ -1,7 +1,15 @@
 """Observability auto-setup for fastapi-apcore.
 
-Reads ApcoreSettings and creates tracing, metrics, and logging middleware
-instances. Called during init to populate observability middleware.
+Reads ApcoreSettings and builds Step 11 ``OutcomeObserver`` instances for the
+governed APCore 0.35 executor. Middleware-based observability was retired in
+0.35:
+
+- ``MetricsMiddleware`` -> ``MetricsObserver`` (``apcore_kit.ops``)
+- ``ObsLoggingMiddleware`` -> ``LoggingObserver`` (``apcore_kit.ops``)
+- ``ErrorHistoryMiddleware`` -> ``ErrorHistoryObserver`` (``apcore_kit.core.perception``)
+- ``UsageMiddleware`` -> ``UsageObserver`` (``apcore_kit.core.perception``)
+- tracing middleware/exporters are retired with no replacement (use standard
+  OpenTelemetry or remove).
 """
 
 from __future__ import annotations
@@ -16,49 +24,46 @@ logger = logging.getLogger("fastapi_apcore")
 
 
 def setup_observability(settings: ApcoreSettings, ext_data: dict[str, Any]) -> None:
-    """Configure observability middleware from settings.
+    """Configure observability observers from settings.
 
     Inspects settings.tracing, settings.metrics, and
-    settings.observability_logging to create appropriate middleware.
+    settings.observability_logging to create the corresponding observers.
 
     Results stored in ext_data:
-    - ext_data["observability_middlewares"]: list of middleware instances
+    - ext_data["outcome_observers"]: list of Step 11 OutcomeObserver instances
     - ext_data["metrics_collector"]: MetricsCollector instance (or None)
+    - ext_data["error_history"]: ErrorHistory instance (or absent)
+    - ext_data["usage_collector"]: UsageCollector instance (or absent)
     """
-    middlewares: list[Any] = []
+    observers: list[Any] = []
     metrics_collector = None
 
-    # Tracing
-    tracing = settings.tracing
+    tracing = getattr(settings, "tracing", None)
+    metrics = getattr(settings, "metrics", None)
+    obs_logging = getattr(settings, "observability_logging", None)
+
+    # Tracing middleware/exporters were retired in APCore 0.35.
     if tracing:
-        from apcore.observability.tracing import TracingMiddleware
-
-        from fastapi_apcore.engine.extensions import _build_span_exporter
-
-        exporter = _build_span_exporter(tracing)
-        if exporter is not None:
-            tracing_mw = TracingMiddleware(exporter=exporter)
-            middlewares.append(tracing_mw)
-            logger.debug("Observability: tracing enabled")
+        logger.warning(
+            "Tracing middleware/exporters were retired in APCore 0.35; configure "
+            "OpenTelemetry in your application. Ignoring APCORE_TRACING."
+        )
 
     # Metrics
-    metrics = settings.metrics
     if metrics:
-        from apcore.observability.metrics import MetricsCollector, MetricsMiddleware
+        from apcore_kit.ops import MetricsCollector, MetricsObserver
 
         if isinstance(metrics, dict) and "buckets" in metrics:
-            metrics_collector = MetricsCollector(buckets=metrics["buckets"])
+            metrics_collector = MetricsCollector(buckets=tuple(metrics["buckets"]))
         else:
             metrics_collector = MetricsCollector()
 
-        metrics_mw = MetricsMiddleware(collector=metrics_collector)
-        middlewares.append(metrics_mw)
+        observers.append(MetricsObserver(metrics_collector))
         logger.debug("Observability: metrics enabled")
 
     # Logging
-    obs_logging = settings.observability_logging
     if obs_logging:
-        from apcore.observability.context_logger import ContextLogger, ObsLoggingMiddleware
+        from apcore_kit.ops import ContextLogger, LoggingObserver
 
         log_kwargs: dict[str, Any] = {"name": "apcore.obs_logging"}
         if isinstance(obs_logging, dict):
@@ -68,30 +73,26 @@ def setup_observability(settings: ApcoreSettings, ext_data: dict[str, Any]) -> N
                 log_kwargs["level"] = obs_logging["level"]
 
         obs_logger = ContextLogger(**log_kwargs)
-        logging_mw = ObsLoggingMiddleware(logger=obs_logger)
-        middlewares.append(logging_mw)
+        observers.append(LoggingObserver(logger=obs_logger))
         logger.debug("Observability: logging enabled")
 
     # Error History (if any observability is enabled)
     if tracing or metrics or obs_logging:
-        from apcore.observability import ErrorHistory
-        from apcore.middleware import ErrorHistoryMiddleware
+        from apcore_kit.core.perception import ErrorHistory, ErrorHistoryObserver
 
         error_history = ErrorHistory()
-        error_history_mw = ErrorHistoryMiddleware(error_history=error_history)
-        middlewares.append(error_history_mw)
+        observers.append(ErrorHistoryObserver(history=error_history))
         ext_data["error_history"] = error_history
         logger.debug("Observability: error history enabled")
 
     # Usage Tracking
     if metrics:
-        from apcore.observability import UsageCollector, UsageMiddleware
+        from apcore_kit.core.perception import UsageCollector, UsageObserver
 
         usage_collector = UsageCollector()
-        usage_mw = UsageMiddleware(collector=usage_collector)
-        middlewares.append(usage_mw)
+        observers.append(UsageObserver(collector=usage_collector))
         ext_data["usage_collector"] = usage_collector
         logger.debug("Observability: usage tracking enabled")
 
-    ext_data["observability_middlewares"] = middlewares
+    ext_data["outcome_observers"] = observers
     ext_data["metrics_collector"] = metrics_collector

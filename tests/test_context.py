@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from fastapi_apcore.engine.context import FastAPIContextFactory
 
@@ -52,7 +52,7 @@ class TestAnonymousIdentity:
         factory = FastAPIContextFactory()
         request = SimpleNamespace()  # no .state at all
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "anon-identity"
             factory.create_context(request)
 
@@ -63,7 +63,7 @@ class TestAnonymousIdentity:
         factory = FastAPIContextFactory()
         request = _make_request()  # state with no user
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "anon-identity"
             factory.create_context(request)
 
@@ -75,7 +75,7 @@ class TestAnonymousIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "anon-identity"
             factory.create_context(request)
 
@@ -96,7 +96,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -113,7 +113,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -126,7 +126,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -143,7 +143,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -156,7 +156,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -169,7 +169,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -182,7 +182,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -195,7 +195,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -208,7 +208,7 @@ class TestAuthenticatedIdentity:
         factory = FastAPIContextFactory()
         request = _make_request(user=user)
 
-        with patch("apcore.Context"), patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context"), patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "real-identity"
             factory.create_context(request)
 
@@ -227,9 +227,9 @@ class TestTraceParent:
         request = _make_request(headers={"traceparent": tp_value})
 
         with (
-            patch("apcore.Context"),
-            patch("apcore.Identity") as mock_id,
-            patch("apcore.TraceContext") as mock_tc,
+            patch("apcore_kit.core.Context"),
+            patch("apcore_kit.core.Identity") as mock_id,
+            patch("apcore_kit.core.TraceContext") as mock_tc,
         ):
             mock_id.return_value = "anon-identity"
             mock_tc.extract.return_value = "trace-obj"
@@ -242,7 +242,7 @@ class TestTraceParent:
         factory = FastAPIContextFactory()
         request = _make_request(headers={})
 
-        with patch("apcore.Context") as mock_ctx, patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context") as mock_ctx, patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "anon-identity"
             factory.create_context(request)
 
@@ -257,9 +257,9 @@ class TestTraceParent:
         request = _make_request(headers={"traceparent": "bad-value"})
 
         with (
-            patch("apcore.Context") as mock_ctx,
-            patch("apcore.Identity") as mock_id,
-            patch("apcore.TraceContext") as mock_tc,
+            patch("apcore_kit.core.Context") as mock_ctx,
+            patch("apcore_kit.core.Identity") as mock_id,
+            patch("apcore_kit.core.TraceContext") as mock_tc,
         ):
             mock_id.return_value = "anon-identity"
             mock_tc.extract.side_effect = ValueError("invalid traceparent")
@@ -275,7 +275,7 @@ class TestTraceParent:
         factory = FastAPIContextFactory()
         request = _make_request(has_headers=False)
 
-        with patch("apcore.Context") as mock_ctx, patch("apcore.Identity") as mock_id:
+        with patch("apcore_kit.core.Context") as mock_ctx, patch("apcore_kit.core.Identity") as mock_id:
             mock_id.return_value = "anon-identity"
             factory.create_context(request)
 
@@ -284,12 +284,12 @@ class TestTraceParent:
             assert call_kwargs["trace_parent"] is None
 
     def test_traceparent_import_error(self) -> None:
-        """ImportError from apcore.TraceContext yields None trace."""
+        """ImportError from apcore_kit.core.TraceContext yields None trace."""
         factory = FastAPIContextFactory()
         request = _make_request(headers={"traceparent": "00-abc-def-01"})
 
         # Force ImportError on TraceContext access via mock
-        with patch.dict("sys.modules", {"apcore": MagicMock(spec=[])}):
+        with patch.dict("sys.modules", {"apcore_kit.core": None}):
             result = factory._extract_trace_parent(request)
             assert result is None
 
@@ -306,9 +306,9 @@ class TestCreateContext:
         request = _make_request(user=user, headers={"traceparent": tp_value})
 
         with (
-            patch("apcore.Context") as mock_ctx,
-            patch("apcore.Identity") as mock_id,
-            patch("apcore.TraceContext") as mock_tc,
+            patch("apcore_kit.core.Context") as mock_ctx,
+            patch("apcore_kit.core.Identity") as mock_id,
+            patch("apcore_kit.core.TraceContext") as mock_tc,
         ):
             mock_id.return_value = "the-identity"
             mock_tc.extract.return_value = "the-trace"

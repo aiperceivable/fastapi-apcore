@@ -43,7 +43,7 @@ class TestModuleToDict:
         assert d["documentation"] == "Full docs here"
 
     def test_with_annotations(self):
-        from apcore import ModuleAnnotations
+        from apcore_kit.core import ModuleAnnotations
 
         ann = ModuleAnnotations(readonly=True, cacheable=True)
         mod = _make_scanned_module(annotations=ann)

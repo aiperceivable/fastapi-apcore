@@ -27,7 +27,7 @@ def get_task_manager() -> Any:
     if _task_manager is None:
         with _task_manager_lock:
             if _task_manager is None:
-                from apcore import AsyncTaskManager
+                from apcore_kit.runtime import AsyncTaskManager
                 from fastapi_apcore.engine.config import get_apcore_settings
                 from fastapi_apcore.engine.registry import get_executor
 

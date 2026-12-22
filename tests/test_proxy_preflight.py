@@ -1,9 +1,9 @@
-"""Tests for create_cli() HTTP proxy preflight (apcore-toolkit 0.15.0)."""
+"""Tests for create_cli() HTTP proxy preflight (apcore-kit 0.3)."""
 
 from __future__ import annotations
 
 import pytest
-from apcore_toolkit import validate_effective_proxy_modules
+from apcore_kit.toolkit import validate_effective_proxy_modules
 from pydantic import BaseModel
 
 from fastapi_apcore import FastAPIApcore

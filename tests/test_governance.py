@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from apcore import ModuleAnnotations
+from apcore_kit.core import ModuleAnnotations
 
 from fastapi_apcore.governance import apply_policy, load_policy
 from fastapi_apcore.scanners.base import ScannedModule
